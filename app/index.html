@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ИТМО · Инфраструктура как код</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f0f3f8;color:#152341;font:17px system-ui,sans-serif}
+main{width:min(92%,660px);background:white;border:1px solid #dfe5ef;border-top:6px solid #2454db;padding:clamp(22px,6vw,48px)}
+header,footer,dl div{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{color:#2454db;font-weight:700;letter-spacing:.06em;font-size:14px}
+h1{font-size:clamp(27px,6vw,42px);line-height:1.13;letter-spacing:-.04em;margin:36px 0}
+dl{margin:0 0 32px}
+dl div{padding:16px 0;border-bottom:1px solid #e4e9f2}
+dt,footer{color:#53647b}dd{font:600 16px monospace;overflow-wrap:anywhere;margin:0}
+a{color:#2454db;text-underline-offset:4px}footer{font-size:14px}
+</style>
+<main>
+<header><span>ИТМО / IaC</span><span>Yandex Cloud</span></header>
+<h1>Инфраструктура как код</h1>
+<dl>
+<div><dt>Версия приложения</dt><dd>$version</dd></div>
+<div><dt>Узел Kubernetes</dt><dd>$node</dd></div>
+<div><dt>Pod</dt><dd>$pod</dd></div>
+</dl>
+<footer><span>Ответ приложения</span><a href="/api">JSON</a><a href="/healthz">Проверить доступность</a></footer>
+</main>
+</html>
