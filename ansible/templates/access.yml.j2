@@ -1,0 +1,52 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: itmo-admin
+subjects:
+  - kind: User
+    name: admin
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: itmo-read-nodes
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: itmo-read-nodes
+roleRef:
+  kind: ClusterRole
+  name: itmo-read-nodes
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+{% for user in lab_users %}
+  - kind: User
+    name: {{ user }}
+    apiGroup: rbac.authorization.k8s.io
+{% endfor %}
+{% for user in lab_users if user != 'admin' %}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: itmo-{{ user }}
+  namespace: itmo
+subjects:
+  - kind: User
+    name: {{ user }}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: {{ 'edit' if user == 'developer' else 'view' }}
+  apiGroup: rbac.authorization.k8s.io
+{% endfor %}

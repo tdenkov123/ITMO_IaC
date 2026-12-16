@@ -1,0 +1,197 @@
+---
+- name: Обновить пакеты Ubuntu
+  ansible.builtin.apt:
+    update_cache: true
+    upgrade: dist
+    lock_timeout: 300
+  retries: 3
+  delay: 10
+
+- name: Проверить необходимость перезагрузки
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: reboot_flag
+
+- name: Загрузить новое ядро при необходимости
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: reboot_flag.stat.exists
+
+- name: Задать стабильное имя ноды
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Сохранить имя при повторной загрузке
+  ansible.builtin.copy:
+    dest: /etc/cloud/cloud.cfg.d/99-itmo-hostname.cfg
+    content: "preserve_hostname: true\n"
+    mode: "0644"
+
+- name: Разрешать имена по приватным IP
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    block: |
+      {{ hostvars.cp.private_ip }} cp
+      {{ hostvars.worker.private_ip }} worker
+
+- name: Установить Docker Engine и зависимости
+  ansible.builtin.apt:
+    name: [docker.io, ca-certificates, curl, iptables, conntrack, socat, python3-debian]
+    state: present
+    lock_timeout: 300
+
+- name: Отключить swap
+  ansible.builtin.command: swapoff -a
+  when: ansible_swaptotal_mb | int > 0
+
+- name: Не включать swap при старте
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\s]\S*\s+\S+\s+swap\s+.*)$'
+    replace: '# \1'
+
+- name: Сохранить модули ядра
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/itmo.conf
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+- name: Загрузить модули ядра
+  ansible.builtin.command: "modprobe {{ item }}"
+  loop: [overlay, br_netfilter]
+  changed_when: false
+
+- name: Разрешить маршрутизацию и фильтрацию трафика моста
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-itmo.conf
+    mode: "0644"
+    content: |
+      net.ipv4.ip_forward = 1
+      net.bridge.bridge-nf-call-iptables = 1
+      net.bridge.bridge-nf-call-ip6tables = 1
+
+- name: Применить сетевые параметры
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/99-itmo.conf
+  changed_when: false
+
+- name: Создать каталог Docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Согласовать cgroup driver Docker и kubelet
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {"exec-opts":["native.cgroupdriver=systemd"],"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}
+  register: docker_config
+
+- name: Запустить Docker
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: "{{ 'restarted' if docker_config.changed else 'started' }}"
+
+- name: Скачать адаптер CRI для Ubuntu Noble
+  ansible.builtin.get_url:
+    url: "https://github.com/Mirantis/cri-dockerd/releases/download/v0.4.11/{{ cri_package }}"
+    dest: "/var/tmp/{{ cri_package }}"
+    checksum: "{{ cri_digest }}"
+    mode: "0644"
+    timeout: 90
+  retries: 3
+  delay: 10
+
+- name: Установить cri-dockerd
+  ansible.builtin.apt:
+    deb: "/var/tmp/{{ cri_package }}"
+    lock_timeout: 300
+
+- name: Включить сокет и службу CRI
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: [cri-docker.socket, cri-docker.service]
+
+- name: Создать каталог ключей APT
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Скачать ключ Kubernetes
+  ansible.builtin.get_url:
+    url: https://pkgs.k8s.io/core:/stable:/v1.35/deb/Release.key
+    dest: /etc/apt/keyrings/kubernetes.asc
+    mode: "0644"
+  retries: 3
+  delay: 5
+
+- name: Подключить репозиторий Kubernetes
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/kubernetes.list
+    mode: "0644"
+    content: |
+      deb [signed-by=/etc/apt/keyrings/kubernetes.asc] https://pkgs.k8s.io/core:/stable:/v1.35/deb/ /
+
+- name: Установить kubelet, kubeadm и kubectl
+  ansible.builtin.apt:
+    update_cache: true
+    name:
+      - "kubelet={{ kube_package }}"
+      - "kubeadm={{ kube_package }}"
+      - "kubectl={{ kube_package }}"
+    lock_timeout: 300
+  retries: 3
+  delay: 10
+
+- name: Зафиксировать версии Kubernetes
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: [kubelet, kubeadm, kubectl]
+
+- name: Включить kubelet
+  ansible.builtin.systemd_service:
+    name: kubelet
+    enabled: true
+
+- name: Создать группы пользователей
+  ansible.builtin.group:
+    name: "{{ item }}"
+  loop: "{{ lab_users }}"
+
+- name: Создать пользователей с доступом к Docker
+  ansible.builtin.user:
+    name: "{{ item }}"
+    group: "{{ item }}"
+    shell: /bin/bash
+    groups: docker
+    append: true
+    create_home: true
+    password_lock: true
+  loop: "{{ lab_users }}"
+
+- name: Подготовить закрытые каталоги пользователей
+  ansible.builtin.file:
+    path: "/home/{{ item.0 }}/{{ item.1 }}"
+    state: directory
+    mode: "0700"
+    owner: "{{ item.0 }}"
+    group: "{{ item.0 }}"
+  loop: "{{ lab_users | product(['.kube', '.ssh']) | list }}"
+
+- name: Разрешить владельцу стенда вход по ключу
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../.local/id_ed25519.pub"
+    dest: "/home/{{ item }}/.ssh/authorized_keys"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0600"
+  loop: "{{ lab_users }}"

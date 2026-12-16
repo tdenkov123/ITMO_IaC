@@ -1,0 +1,94 @@
+---
+- name: Проверить каждую машину и пользователей
+  hosts: all
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  tasks:
+    - name: Проверить параметры машины
+      ansible.builtin.assert:
+        that:
+          - ansible_processor_vcpus == expected_cpus | int
+          - ansible_memtotal_mb > (expected_ram | int * 0.85)
+          - ansible_memtotal_mb <= expected_ram | int
+    - name: Вывести ресурсы и среду выполнения
+      ansible.builtin.shell: |
+        set -eu
+        hostname
+        nproc
+        free -h
+        docker --version
+        cri-dockerd --version
+        crictl --runtime-endpoint {{ cri_socket }} version
+        systemctl is-active docker cri-docker kubelet
+      register: system_info
+      changed_when: false
+    - ansible.builtin.debug:
+        var: system_info.stdout_lines
+
+    - name: Запустить команды от имени каждого пользователя без sudo
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - "{{ item }}"
+          - --
+          - sh
+          - -ec
+          - |
+            cd "$HOME"
+            id
+            docker ps --quiet > /dev/null
+            echo "docker ps OK"
+            kubectl auth whoami
+            kubectl get nodes -o wide
+            kubectl -n itmo get pods -o wide
+            test "$(kubectl get nodes -o name | wc -l)" -eq 2
+            test "$(kubectl -n itmo get deployment iac-web -o jsonpath='{.status.readyReplicas}')" = 2
+            kubectl auth can-i get pods -n itmo
+            if [ "$(id -un)" = tester ]; then
+              test "$(kubectl auth can-i create deployments -n itmo)" = no
+            else
+              kubectl auth can-i create deployments -n itmo
+            fi
+      loop: "{{ lab_users }}"
+      register: account_check
+      changed_when: false
+
+    - name: Показать результаты по пользователям
+      ansible.builtin.debug:
+        msg: "{{ item.stdout_lines }}"
+      loop: "{{ account_check.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+- name: Проверить кластер и HTTP
+  hosts: cp
+  become: true
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ admin_config }}"
+  tasks:
+    - name: Проверить обе ноды и DNS
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl wait --for=condition=Ready node/cp node/worker --timeout=120s
+        - kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+        - kubectl -n itmo rollout status deployment/iac-web --timeout=180s
+      changed_when: false
+    - name: Показать Deployment и Service
+      ansible.builtin.command: kubectl -n itmo get deploy,svc,pods -o wide
+      register: app_status
+      changed_when: false
+    - ansible.builtin.debug:
+        var: app_status.stdout_lines
+    - name: Проверить Service через NodePort с control plane
+      ansible.builtin.uri:
+        url: "http://{{ hostvars.worker.private_ip }}:30080/api"
+        use_proxy: false
+      register: http_check
+      retries: 15
+      delay: 3
+      until: http_check.status == 200 and http_check.json.version == lab_version and http_check.json.node == 'worker'
+    - ansible.builtin.debug:
+        var: http_check.json

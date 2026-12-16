@@ -1,0 +1,74 @@
+---
+- name: Записать конфигурацию kubeadm
+  ansible.builtin.template:
+    src: kubeadm.yml.j2
+    dest: /root/kubeadm.yml
+    mode: "0600"
+
+- name: Инициализировать control plane
+  ansible.builtin.command:
+    cmd: kubeadm init --config=/root/kubeadm.yml --skip-token-print
+    creates: /etc/kubernetes/admin.conf
+  no_log: true
+
+- name: Проверить доступность API
+  ansible.builtin.command: kubectl get --raw=/readyz
+  register: readyz
+  changed_when: false
+  retries: 45
+  delay: 4
+  until: readyz.rc == 0
+
+- name: Скачать Flannel
+  ansible.builtin.get_url:
+    url: "{{ flannel_url }}"
+    dest: /root/kube-flannel.yml
+    checksum: "{{ flannel_digest }}"
+    mode: "0644"
+    timeout: 60
+  retries: 3
+  delay: 5
+
+- name: Подготовить namespace
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../k8s/namespace.yaml"
+    dest: /root/itmo-namespace.yaml
+    mode: "0644"
+
+- name: Подготовить права Kubernetes
+  ansible.builtin.template:
+    src: access.yml.j2
+    dest: /root/access.yml
+    mode: "0600"
+
+- name: Настроить CNI, namespace и RBAC
+  ansible.builtin.command: kubectl apply -f /root/{{ item }}
+  loop: [kube-flannel.yml, itmo-namespace.yaml, access.yml]
+  register: applied
+  changed_when: "'created' in applied.stdout or 'configured' in applied.stdout"
+
+- name: Сформировать персональные kubeconfig на control plane
+  ansible.builtin.shell: |
+    set -eu
+    umask 077
+    tmp=$(mktemp /root/{{ item }}.XXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    kubeadm kubeconfig user --config /root/kubeadm.yml --client-name {{ item }} > "$tmp"
+    kubectl --kubeconfig="$tmp" config set-context --current --namespace=itmo
+    mv "$tmp" /root/{{ item }}.kubeconfig
+  args:
+    creates: "/root/{{ item }}.kubeconfig"
+  loop: "{{ lab_users }}"
+  no_log: true
+
+- name: Получить конфигурации для обеих нод без вывода секретов
+  ansible.builtin.slurp:
+    src: "/root/{{ item }}.kubeconfig"
+  loop: "{{ lab_users }}"
+  register: user_configs
+  no_log: true
+
+- name: Создать временную команду подключения worker
+  ansible.builtin.command: kubeadm token create --ttl 30m --print-join-command
+  register: join_command
+  no_log: true

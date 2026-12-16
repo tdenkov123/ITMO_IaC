@@ -1,0 +1,8 @@
+kube_version: "1.35.12"
+kube_package: "{{ kube_version }}-1.1"
+cri_socket: unix:///var/run/cri-dockerd.sock
+cri_package: cri-dockerd_0.4.11.3-0.ubuntu-noble_amd64.deb
+cri_digest: sha256:71959d6f2261f58f294bbd25cb40218a7b5223f9849f778ec8b025c675e2aec3
+flannel_url: https://github.com/flannel-io/flannel/releases/download/v0.28.11/kube-flannel.yml
+flannel_digest: sha256:bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
+admin_config: /etc/kubernetes/admin.conf
