@@ -1,0 +1,4 @@
+{
+  "worker": {"vcpus": 2, "ram": 2048},
+  "users": ["admin", "developer"]
+}
