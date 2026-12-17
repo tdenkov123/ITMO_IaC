@@ -18,38 +18,24 @@
 
 Все команды выполняй из `~/ITMO/IaC/Project`. **Если кластер уже поднят и проверка упала на `crictl`, выполни шаг 1, затем сразу шаг 5 для существующего кластера.** Сохрани текущие ключи, `terraform.tfvars` и `terraform.tfstate`.
 
-## 1. Подключить Git
+## 
 
-Создай пустой приватный репозиторий без README. Подставь свой HTTPS-адрес. Команду `git remote add` выполни один раз. Перед отправкой проверь файлы и историю Git, в том числе PDF задания.
-
-```bash
-git remote add origin https://github.com/USER/REPO.git
-git add .gitignore README.md VERSION ansible app k8s versions terraform/*.tf terraform/*.tftest.hcl
-git diff --cached --stat
-git commit -m "Управление приложением через Argo CD"
-git push -u origin master
-```
-
-Для отправки коммитов используй свой обычный Git-доступ. Для чтения закрытого репозитория из Argo CD создай отдельный токен только на чтение кода этого репозитория. Сохраняй его вне Git.
-
-## 2. Создать SSH-ключ для нового стенда
+## 1. Создать SSH-ключ для нового стенда
 
 ```bash
 mkdir -p .local
 ssh-keygen -t ed25519 -N '' -f .local/id_ed25519
 ```
 
-## 3. Настроить Terraform
+## 2. Настроить Terraform
 
 ```bash
 cp -n terraform/terraform.tfvars.example terraform/terraform.tfvars
 curl -4 https://api.ipify.org
 nano terraform/terraform.tfvars
-```
 
-Укажи `cloud_id`, `folder_id` и полученный IPv4 с маской `/32` в `client_cidr`. По умолчанию `zone` для cp — `ru-central1-a`, `worker_zone` — `ru-central1-d`.
 
-## 4. Создать инфраструктуру
+## 4. Создать инфру
 
 ```bash
 export YC_TOKEN="$(yc iam create-token)"
@@ -59,7 +45,7 @@ terraform -chdir=terraform plan
 terraform -chdir=terraform apply
 ```
 
-## 5. Подключить Argo CD
+## 3. Подключить Argo CD
 
 ```bash
 terraform -chdir=terraform output -raw inventory > .local/hosts.yml
@@ -74,13 +60,11 @@ export GITOPS_TOKEN
 
 ```bash
 ansible-playbook -i .local/hosts.yml ansible/site.yml
-
-unset GITOPS_TOKEN GITOPS_USERNAME
 ```
 
 Для нового кода в `app/` сначала добавь новый тег в `app_tags` в `ansible/group_vars/all.yml` и запусти `ansible-playbook -i .local/hosts.yml ansible/site.yml --tags images`. Затем укажи этот тег в `k8s/deployment.yaml` и отправь коммит. Argo CD образы не собирает.
 
-## 6. Проверка GitOps
+## 4. Проверка GitOps
 
 
 ```bash
@@ -102,11 +86,9 @@ ssh -i .local/id_ed25519 admin@IP_CP 'kubectl -n itmo scale deployment/iac-web -
 ssh -i .local/id_ed25519 admin@IP_CP 'kubectl -n argocd describe applications.argoproj.io iac-web'
 ```
 
-## 7. Перейти на v2 без destroy
+## 5. Перейти на v2 без destroy
 
-Сохрани скриншоты v1. Профиль ВМ и список пользователей задаёт `VERSION` через `versions/v2.json`. Тег приложения задаёт `k8s/deployment.yaml`. Их можно менять отдельно.
-
-### 7.1. Увеличить worker и добавить tester
+### 5.1. Увеличить worker и добавить tester
 
 ```bash
 git tag v1.0.0
@@ -117,7 +99,6 @@ export TF_CLI_CONFIG_FILE="$PWD/terraform/yandex.tfrc"
 terraform -chdir=terraform plan
 ```
 
-Проверь, что worker обновляется на месте (`~`), `0 to destroy` и нет замен `-/+`. Если план предлагает удаление или замену, остановись. Суффикс `-v1` в именах сохранён для совместимости. При изменении CPU и памяти worker может перезапуститься и сменить внешний IP. В этот момент обе реплики могут быть недоступны.
 
 ```bash
 terraform -chdir=terraform apply
@@ -128,7 +109,7 @@ git add VERSION
 git commit -m "Увеличить worker и добавить tester"
 ```
 
-### 7.2. Обновить приложение через Git
+### 5.2. Обновить приложение через Git
 
 ```bash
 sed -i 's|image: itmo-iac:v1$|image: itmo-iac:v2|' k8s/deployment.yaml
@@ -137,37 +118,23 @@ git commit -m "Обновить iac-web до v2"
 git push origin master
 ```
 
-Argo CD сам выполнит обновление. Проверка ждёт `Synced` и `Healthy` для текущего `git rev-parse HEAD`, проверяет права пользователей и ответ приложения. Синхронизация может занять несколько минут.
 
 ```bash
 ansible-playbook -i .local/hosts.yml ansible/verify.yml
 curl -fsS "$(terraform -chdir=terraform output -raw app_url)/api"
 ```
 
-Проверь 4 vCPU и 4 ГиБ на worker, пользователя `tester` на обеих ВМ и ответ `v2`. Сохрани скриншоты и тег.
 
 ```bash
 git tag v2.0.0
 git push origin v2.0.0
 ```
 
-### 7.3. По желанию показать откат приложения
-
-По шагам выше тег `v2.0.0` указывает на коммит только с изменением образа. Следующие команды вернут приложение на v1, сохранив ресурсы и пользователей v2.
-
-```bash
-git revert --no-edit v2.0.0
-git push origin master
-ansible-playbook -i .local/hosts.yml ansible/verify.yml
-```
-
-## 8. Удалить ресурсы после защиты
-
-Если открыл новый терминал или токен истёк, повтори команды `export` из шага 4. Удаление уничтожит обе ВМ и их диски.
+### 
+## 6. Зачищаемсм
 
 ```bash
 terraform -chdir=terraform destroy
 unset YC_TOKEN
+unset GITOPS_TOKEN GITOPS_USERNAME
 ```
-
-Сохрани `.local/` и `terraform/terraform.tfstate` до удаления стенда. Не добавляй их в Git. После защиты отзови токен чтения репозитория.
