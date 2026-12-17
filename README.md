@@ -61,13 +61,10 @@ terraform -chdir=terraform apply
 
 ## 5. Подключить Argo CD
 
-Получи адреса из Terraform. Ansible берёт адрес репозитория из `origin`. Если используешь Git по SSH, задай HTTPS-адрес отдельно через `export GITOPS_REPO=https://github.com/USER/REPO.git`.
-
 ```bash
 terraform -chdir=terraform output -raw inventory > .local/hosts.yml
 ```
 
-Для приватного репозитория введи логин и токен в том же терминале. Ввод токена скрыт. Ansible передаст их в Kubernetes Secret `argocd/itmo-repo`. Для публичного репозитория пропусти этот блок.
 
 ```bash
 export GITOPS_USERNAME=USER
@@ -75,29 +72,15 @@ read -rs GITOPS_TOKEN
 export GITOPS_TOKEN
 ```
 
-Выбери **одну** команду.
-
-**Существующий кластер после ошибки `crictl: not found`**
-
-```bash
-ansible-playbook -i .local/hosts.yml ansible/site.yml --tags cri_tools,images,gitops,verify
-```
-
-**Новый стенд**
-
 ```bash
 ansible-playbook -i .local/hosts.yml ansible/site.yml
-```
 
-После установки очисти переменные в терминале.
-
-```bash
 unset GITOPS_TOKEN GITOPS_USERNAME
 ```
 
-Ansible заранее собирает на единственном worker образы `itmo-iac:v1` и `itmo-iac:v2` с разными `APP_VERSION`. Готовые теги остаются без изменений. Для нового кода в `app/` сначала добавь новый тег в `app_tags` в `ansible/group_vars/all.yml` и запусти `ansible-playbook -i .local/hosts.yml ansible/site.yml --tags images`. Затем укажи этот тег в `k8s/deployment.yaml` и отправь коммит. Argo CD образы не собирает.
+Для нового кода в `app/` сначала добавь новый тег в `app_tags` в `ansible/group_vars/all.yml` и запусти `ansible-playbook -i .local/hosts.yml ansible/site.yml --tags images`. Затем укажи этот тег в `k8s/deployment.yaml` и отправь коммит. Argo CD образы не собирает.
 
-## 6. Проверить и показать GitOps
+## 6. Проверка GitOps
 
 Подставь `public_ip` узлов вместо `IP_CP` и `IP_WORKER`.
 

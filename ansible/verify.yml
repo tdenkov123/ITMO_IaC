@@ -57,6 +57,8 @@
 
     - name: Запустить команды от имени каждого пользователя без sudo
       ansible.builtin.command:
+        # $HOME должен раскрыться в sh после смены пользователя через runuser.
+        expand_argument_vars: false
         argv:
           - runuser
           - -u
@@ -66,6 +68,7 @@
           - -ec
           - |
             cd "$HOME"
+            export KUBECONFIG="$HOME/.kube/config"
             id
             docker ps --quiet > /dev/null
             echo "docker ps OK"
