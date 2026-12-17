@@ -32,3 +32,4 @@ crash.*.log
 *.tfplan.*
 *.kubeconfig
 *.env
+.terraform.tfstate.lock.info
