@@ -82,22 +82,21 @@ unset GITOPS_TOKEN GITOPS_USERNAME
 
 ## 6. Проверка GitOps
 
-Подставь `public_ip` узлов вместо `IP_CP` и `IP_WORKER`.
 
 ```bash
-terraform -chdir=terraform output machines
+export IP_WORKER=$(terraform -chdir=terraform output -json machines | jq -r '.worker.public_ip')
+export IP_CP=$(terraform -chdir=terraform output -json machines | jq -r '.cp.public_ip')
+
 ssh -i .local/id_ed25519 admin@IP_CP 'kubectl -n argocd get applications.argoproj.io iac-web'
 ssh -i .local/id_ed25519 developer@IP_WORKER 'docker ps && kubectl get nodes && kubectl -n itmo get deploy,svc,pods'
 curl -fsS "$(terraform -chdir=terraform output -raw app_url)/api"
 ```
 
-Ожидаются `Synced`, `Healthy`, два узла `Ready`, две реплики `2/2` и ответ `v1`. Для демонстрации `selfHeal` вручную уменьши число реплик. Argo CD вернёт две реплики по манифесту в Git. Останови наблюдение через Ctrl+C.
 
 ```bash
 ssh -i .local/id_ed25519 admin@IP_CP 'kubectl -n itmo scale deployment/iac-web --replicas=1 && kubectl -n itmo get deploy iac-web -w'
 ```
 
-При ошибке синхронизации проверь доступ к репозиторию, ветку и события.
 
 ```bash
 ssh -i .local/id_ed25519 admin@IP_CP 'kubectl -n argocd describe applications.argoproj.io iac-web'
