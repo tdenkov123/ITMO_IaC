@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - core.yaml
+patches:
+  - target:
+      kind: Deployment|StatefulSet
+    patch: |-
+      - op: add
+        path: /spec/template/spec/nodeSelector/kubernetes.io~1hostname
+        value: cp
+      - op: add
+        path: /spec/template/spec/tolerations
+        value:
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule

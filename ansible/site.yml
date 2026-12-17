@@ -6,6 +6,7 @@
   any_errors_fatal: true
   tasks:
     - name: Дождаться SSH
+      tags: [accounts]
       ansible.builtin.wait_for_connection:
         timeout: 420
     - name: Дождаться завершения cloud-init
@@ -14,8 +15,10 @@
       register: cloud_init
       failed_when: cloud_init.rc not in [0, 2]
     - name: Собрать факты
+      tags: [accounts]
       ansible.builtin.setup:
     - name: Проверить образ, адреса и ресурсы
+      tags: [accounts]
       ansible.builtin.assert:
         that:
           - ansible_distribution == 'Ubuntu'
@@ -49,6 +52,7 @@
       no_log: true
 
 - name: Раздать персональные kubeconfig
+  tags: [accounts]
   hosts: all
   become: true
   any_errors_fatal: true
@@ -63,7 +67,8 @@
       loop: "{{ hostvars['cp'].user_configs.results }}"
       no_log: true
 
-- name: Собрать образ в Docker на worker
+- name: Подготовить образы для GitOps на worker
+  tags: [images]
   hosts: worker
   become: true
   any_errors_fatal: true
@@ -74,19 +79,22 @@
         dest: /opt/itmo-app/
         directory_mode: "0755"
         mode: "0644"
-    - name: Собрать образ для локального CRI
-      ansible.builtin.command: >-
-        docker build --network=none --build-arg APP_VERSION={{ lab_version }}
-        -t itmo-iac:{{ lab_version }} /opt/itmo-app
-    - name: Получить идентификатор образа
-      ansible.builtin.command: docker image inspect itmo-iac:{{ lab_version }}
-      register: docker_image
+    - name: Найти готовые образы
+      ansible.builtin.command: docker image ls --quiet itmo-iac:{{ item }}
+      loop: "{{ app_tags }}"
+      register: local_images
       changed_when: false
-    - name: Запомнить ID для перезапуска Pod при изменении содержимого
-      ansible.builtin.set_fact:
-        image_digest: "{{ (docker_image.stdout | from_json)[0].Id }}"
+    - name: Собрать недостающие версии для локального CRI
+      ansible.builtin.command: >-
+        docker build --network=none --build-arg APP_VERSION={{ item.item }}
+        -t itmo-iac:{{ item.item }} /opt/itmo-app
+      loop: "{{ local_images.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: item.stdout == ''
 
-- name: Развернуть приложение
+- name: Настроить Argo CD Core на control plane
+  tags: [gitops]
   hosts: cp
   become: true
   any_errors_fatal: true
@@ -103,32 +111,7 @@
     - name: Дождаться готовности двух нод
       ansible.builtin.command: kubectl wait --for=condition=Ready node/cp node/worker --timeout=420s
       changed_when: false
-    - name: Скопировать манифесты
-      ansible.builtin.copy:
-        src: ../k8s/
-        dest: /opt/itmo-k8s/
-    - name: Выбрать тег образа и добавить контрольную сумму в шаблон Pod
-      ansible.builtin.blockinfile:
-        path: /opt/itmo-k8s/kustomization.yaml
-        block: |
-          images:
-            - name: itmo-iac
-              newTag: "{{ lab_version }}"
-          patches:
-            - target:
-                kind: Deployment
-                name: iac-web
-              patch: |-
-                - op: add
-                  path: /spec/template/metadata/annotations
-                  value:
-                    itmo.lab/image-id: "{{ hostvars['worker'].image_digest }}"
-    - name: Применить Deployment и Service
-      ansible.builtin.command: kubectl apply -k /opt/itmo-k8s
-      register: deployed
-      changed_when: "'created' in deployed.stdout or 'configured' in deployed.stdout"
-    - name: Дождаться двух готовых реплик
-      ansible.builtin.command: kubectl -n itmo rollout status deployment/iac-web --timeout=240s
-      changed_when: false
+    - ansible.builtin.import_tasks: tasks/gitops.yml
 
 - ansible.builtin.import_playbook: verify.yml
+  tags: [verify]

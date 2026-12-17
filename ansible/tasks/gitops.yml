@@ -1,0 +1,82 @@
+---
+- name: Проверить HTTPS-адрес Git без учётных данных
+  ansible.builtin.assert:
+    that: gitops_repo is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[a-zA-Z0-9_./-]+$')
+    fail_msg: Укажи HTTPS-адрес репозитория в GITOPS_REPO или настрой origin по инструкции в README.
+
+- name: Создать namespace для Argo CD
+  ansible.builtin.command: kubectl apply -f -
+  args:
+    stdin: |
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: argocd
+  register: namespace_result
+  changed_when: "'created' in namespace_result.stdout"
+
+- name: Подготовить каталог Argo CD
+  ansible.builtin.file:
+    path: /opt/itmo-argocd
+    state: directory
+    mode: "0755"
+
+- name: Скачать Argo CD Core и проверить SHA256
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/argoproj/argo-cd/{{ argocd_version }}/manifests/core-install.yaml"
+    checksum: "{{ argocd_digest }}"
+    dest: /opt/itmo-argocd/core.yaml
+    mode: "0644"
+    timeout: 90
+  retries: 3
+  delay: 5
+
+- name: Разместить компоненты Argo CD на cp
+  ansible.builtin.copy:
+    src: argocd/kustomization.yaml
+    dest: /opt/itmo-argocd/kustomization.yaml
+    mode: "0644"
+
+- name: Установить Argo CD Core
+  ansible.builtin.command: kubectl apply --server-side -n argocd -k /opt/itmo-argocd
+
+- name: Дождаться регистрации типов ресурсов Argo CD
+  ansible.builtin.command: >-
+    kubectl wait --for=condition=Established --timeout=90s
+    crd/applications.argoproj.io crd/appprojects.argoproj.io
+  changed_when: false
+
+- name: Дождаться готовности Argo CD
+  ansible.builtin.command: kubectl -n argocd rollout status {{ item }} --timeout=420s
+  loop:
+    - deployment/argocd-redis
+    - deployment/argocd-repo-server
+    - statefulset/argocd-application-controller
+  changed_when: false
+
+- name: Настроить доступ к закрытому репозиторию при наличии токена
+  ansible.builtin.command: kubectl apply --server-side -f -
+  args:
+    stdin: |
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: itmo-repo
+        namespace: argocd
+        labels:
+          argocd.argoproj.io/secret-type: repository
+      data:
+        type: {{ 'git' | b64encode | to_json }}
+        project: {{ 'itmo' | b64encode | to_json }}
+        url: {{ gitops_repo | b64encode | to_json }}
+        username: {{ (lookup('env', 'GITOPS_USERNAME') or 'git') | b64encode | to_json }}
+        password: {{ lookup('env', 'GITOPS_TOKEN') | b64encode | to_json }}
+  when: lookup('env', 'GITOPS_TOKEN') | length > 0
+  no_log: true
+
+- name: Передать управление Deployment и Service контроллеру Argo CD
+  ansible.builtin.command: kubectl apply -f -
+  args:
+    stdin: "{{ lookup('template', 'gitops.yml.j2') }}"
+  register: gitops_result
+  changed_when: "'created' in gitops_result.stdout or 'configured' in gitops_result.stdout"

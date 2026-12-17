@@ -2,7 +2,9 @@ locals {
   ssh_public_key = var.ssh_public_key != null ? var.ssh_public_key : trimspace(file("${path.module}/../.local/id_ed25519.pub"))
   release        = fileexists("${path.module}/../VERSION") ? trimspace(file("${path.module}/../VERSION")) : "v1"
   profile        = jsondecode(file("${path.module}/../versions/${local.release}.json"))
-  name           = "${var.prefix}-${local.release}"
+  # Сохраняем имена существующего стенда при смене профиля.
+  stack_id = "v1"
+  name     = "${var.prefix}-${local.stack_id}"
   nodes = {
     cp = {
       ip     = "192.168.77.10"
@@ -23,10 +25,11 @@ data "yandex_compute_image" "ubuntu" {
 }
 
 resource "yandex_compute_instance" "node" {
-  for_each    = local.nodes
-  name        = "${local.name}-${each.key}"
-  zone        = each.value.subnet.zone
-  platform_id = "standard-v3"
+  for_each                  = local.nodes
+  name                      = "${local.name}-${each.key}"
+  zone                      = each.value.subnet.zone
+  platform_id               = "standard-v3"
+  allow_stopping_for_update = each.key == "worker"
 
   resources {
     cores         = each.value.vcpus

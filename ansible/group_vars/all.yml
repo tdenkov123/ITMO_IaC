@@ -6,3 +6,9 @@ cri_digest: sha256:71959d6f2261f58f294bbd25cb40218a7b5223f9849f778ec8b025c675e2a
 flannel_url: https://github.com/flannel-io/flannel/releases/download/v0.28.11/kube-flannel.yml
 flannel_digest: sha256:bc9e5462c8d09ee79d5bf29cefd9e31a6da109fbdebc358cca957d4ea0328133
 admin_config: /etc/kubernetes/admin.conf
+
+app_tags: [v1, v2]
+argocd_version: v3.6.7
+argocd_digest: sha256:4ef58c3726ada9932de025ac6891cf473e2aefacfbf4d70b63a44f287947094f
+gitops_repo: "{{ lookup('env', 'GITOPS_REPO') or lookup('pipe', 'git config --get remote.origin.url || true') }}"
+gitops_branch: master

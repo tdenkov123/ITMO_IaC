@@ -1,4 +1,33 @@
 ---
+- name: Дождаться применения текущего коммита из Git
+  hosts: cp
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  environment:
+    KUBECONFIG: "{{ admin_config }}"
+  vars:
+    revision: "{{ lookup('pipe', 'git rev-parse HEAD') }}"
+  tasks:
+    - name: Проверить синхронизацию, здоровье и SHA приложения
+      ansible.builtin.command: >-
+        kubectl -n argocd get applications.argoproj.io iac-web
+        -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision} {.status.conditions[*].message}'
+      register: sync
+      changed_when: false
+      retries: 48
+      delay: 5
+      until: sync.rc == 0 and sync.stdout.split()[:3] == ['Synced', 'Healthy', revision]
+    - ansible.builtin.debug:
+        var: sync.stdout
+    - name: Дождаться готовности узлов и приложения
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl wait --for=condition=Ready node/cp node/worker --timeout=180s
+        - kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+        - kubectl -n itmo rollout status deployment/iac-web --timeout=180s
+      changed_when: false
+
 - name: Проверить каждую машину и пользователей
   hosts: all
   become: true
@@ -69,13 +98,6 @@
   environment:
     KUBECONFIG: "{{ admin_config }}"
   tasks:
-    - name: Проверить обе ноды и DNS
-      ansible.builtin.command: "{{ item }}"
-      loop:
-        - kubectl wait --for=condition=Ready node/cp node/worker --timeout=120s
-        - kubectl -n kube-system rollout status deployment/coredns --timeout=180s
-        - kubectl -n itmo rollout status deployment/iac-web --timeout=180s
-      changed_when: false
     - name: Показать Deployment и Service
       ansible.builtin.command: kubectl -n itmo get deploy,svc,pods -o wide
       register: app_status
@@ -83,12 +105,15 @@
     - ansible.builtin.debug:
         var: app_status.stdout_lines
     - name: Проверить Service через NodePort с control plane
+      vars:
+        deployment: "{{ lookup('file', playbook_dir + '/../k8s/deployment.yaml') | from_yaml }}"
+        app_version: "{{ deployment.spec.template.spec.containers[0].image.split(':')[-1] }}"
       ansible.builtin.uri:
         url: "http://{{ hostvars.worker.private_ip }}:30080/api"
         use_proxy: false
       register: http_check
       retries: 15
       delay: 3
-      until: http_check.status == 200 and http_check.json.version == lab_version and http_check.json.node == 'worker'
+      until: http_check.status == 200 and http_check.json.version == app_version and http_check.json.node == 'worker'
     - ansible.builtin.debug:
         var: http_check.json

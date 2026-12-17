@@ -151,6 +151,16 @@
   retries: 3
   delay: 10
 
+- name: Установить crictl для проверки связи с cri-dockerd
+  ansible.builtin.apt:
+    name: cri-tools
+    state: present
+    cache_valid_time: 3600
+    lock_timeout: 300
+  retries: 3
+  delay: 10
+  tags: [cri_tools]
+
 - name: Зафиксировать версии Kubernetes
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
@@ -163,11 +173,13 @@
     enabled: true
 
 - name: Создать группы пользователей
+  tags: [accounts]
   ansible.builtin.group:
     name: "{{ item }}"
   loop: "{{ lab_users }}"
 
 - name: Создать пользователей с доступом к Docker
+  tags: [accounts]
   ansible.builtin.user:
     name: "{{ item }}"
     group: "{{ item }}"
@@ -179,6 +191,7 @@
   loop: "{{ lab_users }}"
 
 - name: Подготовить закрытые каталоги пользователей
+  tags: [accounts]
   ansible.builtin.file:
     path: "/home/{{ item.0 }}/{{ item.1 }}"
     state: directory
@@ -188,6 +201,7 @@
   loop: "{{ lab_users | product(['.kube', '.ssh']) | list }}"
 
 - name: Разрешить владельцу стенда вход по ключу
+  tags: [accounts]
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../.local/id_ed25519.pub"
     dest: "/home/{{ item }}/.ssh/authorized_keys"

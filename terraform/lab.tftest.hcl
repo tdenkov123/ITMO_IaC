@@ -10,6 +10,19 @@ variables {
 run "topology" {
   command = plan
   assert {
+    condition = (
+      yandex_vpc_network.lab.name == "${var.prefix}-v1" &&
+      yandex_vpc_subnet.lab.name == "${var.prefix}-v1" &&
+      yandex_vpc_subnet.worker.name == "${var.prefix}-v1-worker" &&
+      yandex_vpc_security_group.nodes.name == "${var.prefix}-v1-nodes" &&
+      yandex_vpc_security_group.web.name == "${var.prefix}-v1-web" &&
+      alltrue([for key, vm in yandex_compute_instance.node :
+        vm.name == "${var.prefix}-v1-${key}" && vm.allow_stopping_for_update == (key == "worker")
+      ])
+    )
+    error_message = "При смене профиля имена ресурсов должны сохраниться. Остановка разрешена только для worker."
+  }
+  assert {
     condition = length(yandex_compute_instance.node) == 2 && alltrue([
       for key, vm in yandex_compute_instance.node :
       vm.network_interface[0].nat && vm.network_interface[0].ip_address == local.nodes[key].ip &&

@@ -17,7 +17,7 @@ output "inventory" {
       vars = {
         ansible_user                 = "ubuntu"
         ansible_ssh_private_key_file = ".local/id_ed25519"
-        ansible_ssh_common_args      = "-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=.local/known_hosts_${local.release}"
+        ansible_ssh_common_args      = "-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=.local/known_hosts_${local.stack_id}"
         ansible_python_interpreter   = "/usr/bin/python3"
         lab_users                    = local.profile.users
         lab_version                  = local.release

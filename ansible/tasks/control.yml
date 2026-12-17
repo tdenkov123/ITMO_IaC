@@ -12,6 +12,7 @@
   no_log: true
 
 - name: Проверить доступность API
+  tags: [accounts]
   ansible.builtin.command: kubectl get --raw=/readyz
   register: readyz
   changed_when: false
@@ -35,19 +36,27 @@
     dest: /root/itmo-namespace.yaml
     mode: "0644"
 
+- name: Настроить CNI и namespace
+  ansible.builtin.command: kubectl apply -f /root/{{ item }}
+  loop: [kube-flannel.yml, itmo-namespace.yaml]
+  register: applied
+  changed_when: "'created' in applied.stdout or 'configured' in applied.stdout"
+
 - name: Подготовить права Kubernetes
+  tags: [accounts]
   ansible.builtin.template:
     src: access.yml.j2
     dest: /root/access.yml
     mode: "0600"
 
-- name: Настроить CNI, namespace и RBAC
-  ansible.builtin.command: kubectl apply -f /root/{{ item }}
-  loop: [kube-flannel.yml, itmo-namespace.yaml, access.yml]
+- name: Применить права Kubernetes
+  tags: [accounts]
+  ansible.builtin.command: kubectl apply -f /root/access.yml
   register: applied
   changed_when: "'created' in applied.stdout or 'configured' in applied.stdout"
 
 - name: Сформировать персональные kubeconfig на control plane
+  tags: [accounts]
   ansible.builtin.shell: |
     set -eu
     umask 077
@@ -62,6 +71,7 @@
   no_log: true
 
 - name: Получить конфигурации для обеих нод без вывода секретов
+  tags: [accounts]
   ansible.builtin.slurp:
     src: "/root/{{ item }}.kubeconfig"
   loop: "{{ lab_users }}"

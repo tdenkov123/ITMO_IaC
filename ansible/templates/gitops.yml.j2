@@ -1,0 +1,39 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: itmo
+  namespace: argocd
+spec:
+  sourceRepos:
+    - {{ gitops_repo | to_json }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: itmo
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: iac-web
+  namespace: argocd
+spec:
+  project: itmo
+  source:
+    repoURL: {{ gitops_repo | to_json }}
+    targetRevision: {{ gitops_branch | to_json }}
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: itmo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+      allowEmpty: false
+    retry:
+      limit: 5
