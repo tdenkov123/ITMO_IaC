@@ -22,7 +22,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: itmo-iac:v1
+          image: itmo-iac:v2
           imagePullPolicy: Never
           ports:
             - name: http
