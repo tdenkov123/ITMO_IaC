@@ -5,20 +5,12 @@
 | v1 | 2 vCPU, 4 ГиБ | 2 vCPU, 2 ГиБ | 4 vCPU, 6 ГиБ |
 | v2 | 2 vCPU, 4 ГиБ | 4 vCPU, 4 ГиБ | 6 vCPU, 8 ГиБ |
 
-У каждой ВМ доля vCPU составляет 50%, загрузочный HDD — 20 ГиБ. Одна сеть VPC объединяет две подсети.
 
 | Узел | Зона по умолчанию | Подсеть | Внутренний IP |
 |---|---|---|---|
 | cp | `ru-central1-a` | `192.168.77.0/24` | `192.168.77.10` |
 | worker | `ru-central1-d` | `192.168.78.0/24` | `192.168.78.20` |
 
-Проверить [квоты Compute Cloud](https://yandex.cloud/ru/docs/compute/concepts/limits) в обеих зонах. Для v1 в каждой нужно по 20 ГиБ свободного HDD и 2 vCPU. Для v2 в зоне worker нужны 4 vCPU.
-
-**GitOps для приложения.** Argo CD Core на `cp` следит за `k8s/` в ветке `master`. После `git push` он сам обновляет Deployment и Service в `itmo` и исправляет ручные изменения. Веб-интерфейс не нужен. Terraform управляет ВМ, Ansible настраивает Kubernetes, пользователей, образы и сам Argo CD. Эти две команды запускаем вручную.
-
-Все команды выполняй из `~/ITMO/IaC/Project`. **Если кластер уже поднят и проверка упала на `crictl`, выполни шаг 1, затем сразу шаг 5 для существующего кластера.** Сохрани текущие ключи, `terraform.tfvars` и `terraform.tfstate`.
-
-## 
 
 ## 1. Создать SSH-ключ для нового стенда
 
@@ -33,7 +25,7 @@ ssh-keygen -t ed25519 -N '' -f .local/id_ed25519
 cp -n terraform/terraform.tfvars.example terraform/terraform.tfvars
 curl -4 https://api.ipify.org
 nano terraform/terraform.tfvars
-
+```
 
 ## 4. Создать инфру
 
@@ -61,8 +53,6 @@ export GITOPS_TOKEN
 ```bash
 ansible-playbook -i .local/hosts.yml ansible/site.yml
 ```
-
-Для нового кода в `app/` сначала добавь новый тег в `app_tags` в `ansible/group_vars/all.yml` и запусти `ansible-playbook -i .local/hosts.yml ansible/site.yml --tags images`. Затем укажи этот тег в `k8s/deployment.yaml` и отправь коммит. Argo CD образы не собирает.
 
 ## 4. Проверка GitOps
 

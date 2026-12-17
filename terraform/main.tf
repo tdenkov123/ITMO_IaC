@@ -2,7 +2,6 @@ locals {
   ssh_public_key = var.ssh_public_key != null ? var.ssh_public_key : trimspace(file("${path.module}/../.local/id_ed25519.pub"))
   release        = fileexists("${path.module}/../VERSION") ? trimspace(file("${path.module}/../VERSION")) : "v1"
   profile        = jsondecode(file("${path.module}/../versions/${local.release}.json"))
-  # Сохраняем имена существующего стенда при смене профиля.
   stack_id = "v1"
   name     = "${var.prefix}-${local.stack_id}"
   nodes = {
@@ -61,7 +60,6 @@ resource "yandex_compute_instance" "node" {
     ssh-keys       = "ubuntu:${local.ssh_public_key}"
   }
 
-  # Обновление семейства Ubuntu не должно пересоздать уже настроенные ноды.
   lifecycle {
     ignore_changes = [boot_disk[0].initialize_params[0].image_id]
   }
