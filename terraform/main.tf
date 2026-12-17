@@ -4,8 +4,16 @@ locals {
   profile        = jsondecode(file("${path.module}/../versions/${local.release}.json"))
   name           = "${var.prefix}-${local.release}"
   nodes = {
-    cp     = { ip = "192.168.77.10", vcpus = 2, ram = 4096 }
-    worker = merge(local.profile.worker, { ip = "192.168.77.20" })
+    cp = {
+      ip     = "192.168.77.10"
+      vcpus  = 2
+      ram    = 4096
+      subnet = yandex_vpc_subnet.lab
+    }
+    worker = merge(local.profile.worker, {
+      ip     = "192.168.78.20"
+      subnet = yandex_vpc_subnet.worker
+    })
   }
 }
 
@@ -17,7 +25,7 @@ data "yandex_compute_image" "ubuntu" {
 resource "yandex_compute_instance" "node" {
   for_each    = local.nodes
   name        = "${local.name}-${each.key}"
-  zone        = var.zone
+  zone        = each.value.subnet.zone
   platform_id = "standard-v3"
 
   resources {
@@ -30,13 +38,13 @@ resource "yandex_compute_instance" "node" {
     auto_delete = true
     initialize_params {
       image_id = data.yandex_compute_image.ubuntu.id
-      type     = "network-ssd"
+      type     = "network-hdd"
       size     = 20
     }
   }
 
   network_interface {
-    subnet_id  = yandex_vpc_subnet.lab.id
+    subnet_id  = each.value.subnet.id
     ip_address = each.value.ip
     nat        = true
     security_group_ids = concat(

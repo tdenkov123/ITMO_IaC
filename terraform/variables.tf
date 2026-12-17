@@ -5,6 +5,16 @@ variable "zone" {
   default = "ru-central1-a"
 }
 
+variable "worker_zone" {
+  type        = string
+  default     = "ru-central1-d"
+  description = "Зона worker с отдельной квотой HDD."
+  validation {
+    condition     = var.worker_zone != var.zone
+    error_message = "Укажи разные зоны для control plane и worker, чтобы использовать отдельные квоты HDD."
+  }
+}
+
 variable "client_cidr" {
   type = string
   validation {

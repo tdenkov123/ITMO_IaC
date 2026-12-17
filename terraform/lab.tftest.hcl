@@ -24,9 +24,19 @@ run "topology" {
       vm.resources[0].memory == (key == "worker" && local.release == "v1" ? 2 : 4) &&
       vm.resources[0].core_fraction == 50 &&
       vm.boot_disk[0].initialize_params[0].size == 20 &&
-      vm.boot_disk[0].initialize_params[0].type == "network-ssd"
+      vm.boot_disk[0].initialize_params[0].type == "network-hdd"
     ])
-    error_message = "Проверь число vCPU, долю CPU, память и SSD обеих ВМ."
+    error_message = "Проверь число vCPU, долю CPU, память и HDD обеих ВМ."
+  }
+  assert {
+    condition = (
+      yandex_compute_instance.node["cp"].zone == var.zone &&
+      yandex_compute_instance.node["worker"].zone == var.worker_zone &&
+      var.zone != var.worker_zone &&
+      yandex_compute_instance.node["cp"].network_interface[0].ip_address == cidrhost(one(yandex_vpc_subnet.lab.v4_cidr_blocks), 10) &&
+      yandex_compute_instance.node["worker"].network_interface[0].ip_address == cidrhost(one(yandex_vpc_subnet.worker.v4_cidr_blocks), 20)
+    )
+    error_message = "ВМ должны находиться в разных зонах со своими подсетями."
   }
   assert {
     condition     = contains(local.profile.users, "admin") && contains(local.profile.users, "developer") && contains(local.profile.users, "tester") == (local.release == "v2")
@@ -36,6 +46,16 @@ run "topology" {
 
 run "access_and_inventory" {
   command = apply
+  assert {
+    condition = (
+      yandex_vpc_subnet.lab.network_id == yandex_vpc_network.lab.id &&
+      yandex_vpc_subnet.worker.network_id == yandex_vpc_network.lab.id &&
+      yandex_compute_instance.node["cp"].network_interface[0].subnet_id == yandex_vpc_subnet.lab.id &&
+      yandex_compute_instance.node["worker"].network_interface[0].subnet_id == yandex_vpc_subnet.worker.id &&
+      yamldecode(output.inventory).all.hosts.worker.private_ip == "192.168.78.20"
+    )
+    error_message = "Проверь привязку подсетей к сети, интерфейсы ВМ и адрес worker в Ansible."
+  }
   assert {
     condition = alltrue([
       for key, vm in yandex_compute_instance.node :
@@ -64,4 +84,13 @@ run "reject_open_network" {
   command = plan
   variables { client_cidr = "0.0.0.0/0" }
   expect_failures = [var.client_cidr]
+}
+
+run "reject_same_zone" {
+  command = plan
+  variables {
+    zone        = "ru-central1-a"
+    worker_zone = "ru-central1-a"
+  }
+  expect_failures = [var.worker_zone]
 }

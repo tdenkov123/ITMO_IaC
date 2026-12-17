@@ -1,6 +1,5 @@
-# Идентификаторы облака и каталога, не их имена.
-cloud_id    = "CHANGE_ME"
-folder_id   = "CHANGE_ME"
-client_cidr = "203.0.113.10/32" # замени на свой внешний IPv4/32
+cloud_id    = ""
+folder_id   = ""
+client_cidr = "203.0.113.10/32"
 zone        = "ru-central1-a"
-prefix      = "itmo-iac"
+prefix      = "itmo-iac-prac"
